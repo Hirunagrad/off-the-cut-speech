@@ -1,22 +1,36 @@
 import { NextResponse } from 'next/server';
 import Stripe from 'stripe';
-import { adminDb } from '@/lib/firebase/admin';
+import { getAdminDb, isAdminConfigured } from '@/lib/firebase/admin';
+import { getStripe, isStripeConfigured } from '@/lib/stripe';
+import { PAYMENTS_ENABLED } from '@/lib/features';
 import { FieldValue } from 'firebase-admin/firestore';
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY as string, {
-  apiVersion: '2024-04-10' as any,
-});
 
 // Protect with a secret token — set CRON_SECRET in your .env.local and Vercel env vars
 const CRON_SECRET = process.env.CRON_SECRET;
 
+// Vercel Cron calls this with GET and an "Authorization: Bearer <CRON_SECRET>"
+// header; POST is kept for running it by hand.
+export async function GET(req: Request) {
+  return settle(req);
+}
+
 export async function POST(req: Request) {
+  return settle(req);
+}
+
+async function settle(req: Request) {
   // ── Security: verify the cron secret ──────────────────────────────────────
   const authHeader = req.headers.get('authorization');
   if (!CRON_SECRET || authHeader !== `Bearer ${CRON_SECRET}`) {
     console.error('[Cron] Unauthorized request');
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
+
+  if (!PAYMENTS_ENABLED || !isStripeConfigured() || !isAdminConfigured()) {
+    return NextResponse.json({ settled: 0, skipped: 'Payments are not enabled.' });
+  }
+  const stripe = getStripe();
+  const adminDb = getAdminDb();
 
   console.log('[Cron] Starting challenge settlement...');
   const now = new Date();

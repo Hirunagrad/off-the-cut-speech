@@ -1,5 +1,6 @@
 "use client";
 
+import { PAYMENTS_ENABLED, START_HREF } from "@/lib/features";
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { db } from "@/lib/firebase/config";
@@ -186,7 +187,7 @@ export default function Home() {
 
         <div className="mt-10 flex flex-col sm:flex-row gap-4 items-center justify-center">
           <Link
-            href="/pricing"
+            href={START_HREF}
             className="inline-flex items-center gap-2 bg-white text-zinc-950 font-bold rounded-full px-8 py-4 text-base shadow-[0_0_40px_rgba(255,255,255,0.18)] hover:shadow-[0_0_60px_rgba(255,255,255,0.28)] hover:scale-[1.03] transition-all"
           >
             Try Your First Speech →
@@ -407,14 +408,14 @@ export default function Home() {
               </button>
 
               <Link
-                href="/pricing"
+                href="/practice"
                 className={`w-full sm:w-auto inline-flex items-center justify-center gap-1 font-bold rounded-full px-8 py-3.5 text-base transition-all border ${
                   hasSpun
                     ? "bg-zinc-800 border-zinc-700 hover:bg-zinc-700 text-zinc-100 hover:scale-[1.03] active:scale-[0.98]"
                     : "bg-zinc-900/40 border-zinc-800 text-zinc-500 cursor-not-allowed pointer-events-none"
                 }`}
               >
-                Unlock my analysis →
+                Record my answer →
               </Link>
             </div>
           </div>
@@ -432,17 +433,19 @@ export default function Home() {
           you own.
         </h2>
         <p className="relative text-lg text-zinc-400 max-w-md mx-auto mb-10">
-          Start a challenge today. Speak better tomorrow.
+          {PAYMENTS_ENABLED ? "Start a challenge today. Speak better tomorrow." : "Spin a topic, talk for a minute, get coached. Free, no card needed."}
         </p>
         <Link
-          href="/pricing"
+          href={START_HREF}
           className="relative inline-flex items-center gap-2 bg-white text-zinc-950 font-bold rounded-full px-10 py-4 text-base shadow-[0_0_40px_rgba(255,255,255,0.18)] hover:shadow-[0_0_60px_rgba(255,255,255,0.28)] hover:scale-[1.03] transition-all"
         >
-          Pick your challenge →
+          {PAYMENTS_ENABLED ? "Pick your challenge →" : "Start practising →"}
         </Link>
-        <p className="relative mt-4 text-xs text-zinc-600">
-          Card saved now. Only charged at the end — minus what you earned back.
-        </p>
+        {PAYMENTS_ENABLED && (
+          <p className="relative mt-4 text-xs text-zinc-600">
+            Card saved now. Only charged at the end — minus what you earned back.
+          </p>
+        )}
       </section>
 
       {/* ── Footer ──────────────────────────────────────────────── */}
@@ -451,7 +454,11 @@ export default function Home() {
           Off The Cuff<span className="text-[#c084fc]">.</span>
         </span>
         <div className="flex gap-6 text-xs text-zinc-600">
-          <Link href="/pricing" className="hover:text-zinc-300 transition-colors">Pricing</Link>
+          {PAYMENTS_ENABLED ? (
+            <Link href="/pricing" className="hover:text-zinc-300 transition-colors">Pricing</Link>
+          ) : (
+            <Link href="/practice" className="hover:text-zinc-300 transition-colors">Practice</Link>
+          )}
           <Link href="/login" className="hover:text-zinc-300 transition-colors">Sign In</Link>
         </div>
       </footer>

@@ -12,6 +12,36 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import Link from "next/link";
 
+// Plain-language messages for the Firebase errors people actually hit.
+function authMessage(err: any): string | null {
+  const code: string = err?.code || "";
+  switch (code) {
+    case "auth/invalid-credential":
+    case "auth/wrong-password":
+    case "auth/user-not-found":
+      return "That email and password don't match. Check them and try again, or create an account.";
+    case "auth/email-already-in-use":
+      return "There's already an account with that email. Sign in instead.";
+    case "auth/invalid-email":
+      return "Enter a valid email address, like name@example.com.";
+    case "auth/weak-password":
+      return "Use a password with at least 6 characters.";
+    case "auth/too-many-requests":
+      return "Too many attempts. Wait a few minutes, then try again.";
+    case "auth/network-request-failed":
+      return "Couldn't reach the server. Check your connection and try again.";
+    case "auth/popup-closed-by-user":
+    case "auth/cancelled-popup-request":
+      return null; // the person closed the Google window themselves
+    case "auth/popup-blocked":
+      return "Your browser blocked the Google sign-in window. Allow pop-ups for this site, or sign in with email.";
+    case "auth/unauthorized-domain":
+      return "Google sign-in isn't enabled for this web address yet. Sign in with email for now.";
+    default:
+      return "Something went wrong signing in. Please try again.";
+  }
+}
+
 export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -59,7 +89,8 @@ export default function LoginPage() {
         }
       }
     } catch (err: any) {
-      setError(err.message);
+      console.error(err);
+      setError(authMessage(err));
     }
   };
 
@@ -89,7 +120,8 @@ export default function LoginPage() {
         }
       }
     } catch (err: any) {
-      setError(err.message);
+      console.error(err);
+      setError(authMessage(err));
     }
   };
 
