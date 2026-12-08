@@ -1,13 +1,9 @@
 import { NextResponse } from 'next/server';
 import Stripe from 'stripe';
-import { adminDb } from '@/lib/firebase/admin';
+import { getAdminDb, isAdminConfigured } from '@/lib/firebase/admin';
+import { getStripe, isStripeConfigured } from '@/lib/stripe';
+import { PAYMENTS_ENABLED } from '@/lib/features';
 import { FieldValue } from 'firebase-admin/firestore';
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY as string, {
-  apiVersion: '2024-04-10' as any,
-});
-
-const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET!;
 
 const CHALLENGE_CONFIG: Record<string, { days: number; totalCost: number }> = {
   '7-day':  { days: 7,  totalCost: 20 },
@@ -15,6 +11,13 @@ const CHALLENGE_CONFIG: Record<string, { days: number; totalCost: number }> = {
 };
 
 export async function POST(req: Request) {
+  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  if (!PAYMENTS_ENABLED || !webhookSecret || !isStripeConfigured() || !isAdminConfigured()) {
+    return NextResponse.json({ error: 'Payments are not enabled.' }, { status: 503 });
+  }
+  const stripe = getStripe();
+  const adminDb = getAdminDb();
+
   try {
     const body = await req.text();
     const signature = req.headers.get('stripe-signature');

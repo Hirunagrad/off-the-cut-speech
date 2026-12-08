@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
-import { Inter, Playfair_Display } from "next/font/google";
+// self-hosted fonts, so builds don't depend on reaching Google Fonts
+import "@fontsource-variable/inter";
+import "@fontsource-variable/playfair-display/wght.css";
+import "@fontsource-variable/playfair-display/wght-italic.css";
 import "./globals.css";
 import { AuthProvider } from "@/context/AuthContext";
 import Navbar from "@/components/Navbar";
-
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
-const playfair = Playfair_Display({ subsets: ["latin"], style: ['normal', 'italic'], variable: "--font-playfair" });
 
 export const metadata: Metadata = {
   title: "Off The Cuff Speech",
@@ -18,7 +18,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`dark ${inter.variable} ${playfair.variable} h-full antialiased`} suppressHydrationWarning>
+    <html lang="en" className="dark h-full antialiased" suppressHydrationWarning>
       <body className="min-h-full flex flex-col bg-[#09090b] text-zinc-50 relative antialiased overflow-x-hidden">
         {/* Global Ambient Glow System */}
         <div className="fixed inset-0 overflow-hidden pointer-events-none z-0">

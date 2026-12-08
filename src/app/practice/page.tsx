@@ -4,7 +4,9 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Mic, Square, Loader2, Trophy, AlertCircle, Lightbulb, Activity, Play, RotateCcw, Send } from "lucide-react";
-import { analyzeSpeech, analyzeSpeechAudio } from '../actions/analyze';
+import { analyzeSpeechAudio } from '../actions/analyze';
+import { PAYMENTS_ENABLED } from "@/lib/features";
+import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
 import { db } from "@/lib/firebase/config";
 import { collection, addDoc, doc, updateDoc, increment, serverTimestamp, getDoc } from "firebase/firestore";
@@ -78,6 +80,10 @@ export default function PracticeRoom() {
   const [userData, setUserData] = useState<any>(null);
   const [results, setResults] = useState<AnalysisResults | null>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const [recordError, setRecordError] = useState<string | null>(null);
+  const [recordedSeconds, setRecordedSeconds] = useState(0);
+  const recordStartRef = useRef<number>(0);
+  const isRecordingRef = useRef(false);
 
   // Custom Audio Player State
   const [isPlaying, setIsPlaying] = useState(false);
@@ -155,11 +161,10 @@ export default function PracticeRoom() {
         transcriptRef.current = currentTranscript;
       };
 
+      // Live captions are a nice extra only. Gemini transcribes the audio
+      // itself, so a captions error must never stop the recording.
       recognitionRef.current.onerror = (event: any) => {
-        console.error('Speech recognition error', event.error);
-        if (event.error !== 'no-speech') {
-           stopRecording();
-        }
+        console.warn('Live captions unavailable:', event.error);
       };
     }
 
@@ -220,11 +225,27 @@ export default function PracticeRoom() {
   };
 
   const startRecording = async () => {
-    if (!recognitionRef.current) {
-      alert("Speech recognition is not supported in this browser. Please use Chrome or Edge.");
+    setRecordError(null);
+    setAnalysisError(null);
+
+    if (
+      typeof window === 'undefined' ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === 'undefined'
+    ) {
+      setRecordError("This browser can't record audio. Open the site in a recent version of Chrome, Edge, Safari or Firefox.");
       return;
     }
-    
+
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (e) {
+      console.error("Microphone access failed:", e);
+      setRecordError("Your microphone is blocked. Allow microphone access for this site in your browser, then tap the mic again.");
+      return;
+    }
+
     // Play cool digital mic click sound
     sounds.playMicClick();
 
@@ -232,34 +253,37 @@ export default function PracticeRoom() {
     transcriptRef.current = "";
     setResults(null);
     setTimeLeft(60);
+    setRecordedSeconds(0);
     setIsRecording(true);
+    isRecordingRef.current = true;
     setHasFinishedRecording(false);
     setAudioURL(null);
     audioChunksRef.current = [];
-    
+
+    const mediaRecorder = new MediaRecorder(stream);
+    mediaRecorderRef.current = mediaRecorder;
+
+    mediaRecorder.ondataavailable = (event) => {
+      if (event.data.size > 0) {
+        audioChunksRef.current.push(event.data);
+      }
+    };
+
+    mediaRecorder.onstop = () => {
+      // Keep the recorder's real format (webm in Chrome, mp4 in Safari) so playback works.
+      const type = mediaRecorder.mimeType || 'audio/webm';
+      const audioBlob = new Blob(audioChunksRef.current, { type });
+      setAudioURL(URL.createObjectURL(audioBlob));
+    };
+
+    // Ask for data every second so a take is never lost if the tab is closed mid-way.
+    mediaRecorder.start(1000);
+    recordStartRef.current = Date.now();
+
     try {
-      recognitionRef.current.start();
-      
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mediaRecorder = new MediaRecorder(stream);
-      mediaRecorderRef.current = mediaRecorder;
-
-      mediaRecorder.ondataavailable = (event) => {
-        if (event.data.size > 0) {
-          audioChunksRef.current.push(event.data);
-        }
-      };
-
-      mediaRecorder.onstop = () => {
-        const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
-        const url = URL.createObjectURL(audioBlob);
-        setAudioURL(url);
-      };
-
-      mediaRecorder.start();
-
-    } catch (e) {
-      console.error("Failed to start recording:", e);
+      recognitionRef.current?.start();
+    } catch {
+      // captions already running or unsupported: fine
     }
 
     timerRef.current = setInterval(() => {
@@ -274,14 +298,22 @@ export default function PracticeRoom() {
   };
 
   const stopRecording = () => {
+    if (!isRecordingRef.current) return;
+    isRecordingRef.current = false;
+
     // Play warm stop tone
     sounds.playStopRecording();
 
     setIsRecording(false);
     setHasFinishedRecording(true);
-    if (recognitionRef.current) recognitionRef.current.stop();
+    setRecordedSeconds(Math.min(60, Math.max(1, Math.round((Date.now() - recordStartRef.current) / 1000))));
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      // ignore
+    }
     if (timerRef.current) clearInterval(timerRef.current);
-    
+
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
       mediaRecorderRef.current.stop();
       // Stop all tracks to release the microphone
@@ -289,16 +321,24 @@ export default function PracticeRoom() {
     }
   };
 
+  const blobToBase64 = (blob: Blob) =>
+    new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(((reader.result as string) || '').split(',')[1] || '');
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+
   const handleAnalysis = async () => {
     setAnalysisError(null);
 
     if (!currentTopic) {
-      setAnalysisError("No topic selected. Please spin for a topic first.");
+      setAnalysisError("No topic selected. Spin for a topic first.");
       return;
     }
 
     if (audioChunksRef.current.length === 0) {
-      setAnalysisError("No audio recording found. Please try recording again.");
+      setAnalysisError("No recording found. Select Redo speech and record again.");
       return;
     }
 
@@ -315,59 +355,49 @@ export default function PracticeRoom() {
     try {
       const mimeType = mediaRecorderRef.current?.mimeType || 'audio/webm';
       const audioBlob = new Blob(audioChunksRef.current, { type: mimeType });
+      const rawBase64 = await blobToBase64(audioBlob);
 
-      const reader = new FileReader();
-      reader.readAsDataURL(audioBlob);
-      reader.onloadend = async () => {
+      const response = await analyzeSpeechAudio(rawBase64, mimeType, currentTopic);
+      if (!response.ok) {
+        setAnalysisError(response.error);
+        return;
+      }
+
+      const data = response.data;
+      if (data.transcript) {
+        setTranscript(data.transcript);
+        transcriptRef.current = data.transcript;
+      }
+      setResults(data);
+      sounds.playSuccess();
+
+      if (user) {
+        // Saving is best-effort: a database hiccup shouldn't hide the feedback.
         try {
-          const base64data = reader.result as string;
-          const rawBase64 = base64data.split(',')[1];
+          await addDoc(collection(db, `users/${user.uid}/sessions`), {
+            date: serverTimestamp(),
+            topic: currentTopic,
+            transcript: data.transcript || "",
+            scores: data.scores,
+            biggestImprovement: data.biggestImprovement,
+            flaggedWords: data.flaggedWords
+          });
 
-          // Call our server action with base64 audio + mimeType
-          const data = await analyzeSpeechAudio(rawBase64, mimeType, currentTopic);
-          
-          setResults(data);
-          
-          if (data.transcript) {
-            setTranscript(data.transcript);
-            transcriptRef.current = data.transcript;
-          }
-
-          sounds.playSuccess();
-
-          if (user) {
-            await addDoc(collection(db, `users/${user.uid}/sessions`), {
-              date: serverTimestamp(),
-              topic: currentTopic,
-              transcript: data.transcript || "",
-              scores: data.scores,
-              biggestImprovement: data.biggestImprovement,
-              flaggedWords: data.flaggedWords
-            });
-
-            const userRef = doc(db, "users", user.uid);
-            await updateDoc(userRef, {
-              streak_count: increment(1),
-              last_practice_date: serverTimestamp()
-            });
-          }
-        } catch (innerError: any) {
-          console.error("Audio upload analysis failed:", innerError);
-          setAnalysisError("Analysis failed. Please try again.");
-        } finally {
-          clearInterval(loadingInterval);
-          setLoadingProgress(100);
-          setTimeout(() => {
-            setIsAnalyzing(false);
-          }, 300);
+          await updateDoc(doc(db, "users", user.uid), {
+            streak_count: increment(1),
+            last_practice_date: serverTimestamp()
+          });
+        } catch (saveError) {
+          console.error("Saving the session failed:", saveError);
         }
-      };
-
+      }
     } catch (error: any) {
-      console.error("Analysis initialization failed:", error);
-      setAnalysisError("Analysis failed. Please try again.");
+      console.error("Analysis request failed:", error);
+      setAnalysisError("We couldn't reach the coach. Check your connection, then select Get analysis again.");
+    } finally {
       clearInterval(loadingInterval);
-      setIsAnalyzing(false);
+      setLoadingProgress(100);
+      setTimeout(() => setIsAnalyzing(false), 300);
     }
   };
 
@@ -379,6 +409,8 @@ export default function PracticeRoom() {
     setAudioURL(null);
     setAudioProgress(0);
     setIsPlaying(false);
+    setAnalysisError(null);
+    setRecordedSeconds(0);
   };
 
   const startPrepTimer = () => {
@@ -445,7 +477,7 @@ export default function PracticeRoom() {
   };
 
   const hasPracticedToday = userData?.last_practice_date?.toDate().toDateString() === new Date().toDateString();
-  const isFreeAndBlocked = userData?.role === 'free' && hasPracticedToday;
+  const isFreeAndBlocked = PAYMENTS_ENABLED && userData?.role === 'free' && hasPracticedToday;
 
   if (isFreeAndBlocked) {
     return (
@@ -473,13 +505,9 @@ export default function PracticeRoom() {
     return (
       <div className="min-h-screen bg-transparent px-6 py-12 md:px-12">
 
-        {/* Back button */}
-        <button
-          onClick={() => window.location.href = '/dashboard'}
-          className="fixed top-5 left-5 z-50 flex items-center gap-2 text-sm text-zinc-400 hover:text-zinc-100 bg-zinc-900/80 hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-600 rounded-full px-4 py-2 backdrop-blur-sm transition-all"
-        >
-          ← Dashboard
-        </button>
+        <div className="max-w-5xl mx-auto">
+          <BackLink signedIn={!!user} />
+        </div>
 
         <div className="max-w-5xl mx-auto pt-8 space-y-8 animate-in slide-in-from-bottom-8 duration-500">
 
@@ -533,13 +561,22 @@ export default function PracticeRoom() {
                   >
                     Practice Another Topic
                   </Button>
-                  <Button
-                    variant="outline"
-                    onClick={() => window.location.href = '/dashboard'}
-                    className="w-full border-zinc-700 hover:bg-zinc-800 text-zinc-300 rounded-full bg-transparent"
-                  >
-                    Dashboard
-                  </Button>
+                  {user ? (
+                    <Button
+                      variant="outline"
+                      onClick={() => window.location.href = '/dashboard'}
+                      className="w-full border-zinc-700 hover:bg-zinc-800 text-zinc-300 rounded-full bg-transparent"
+                    >
+                      Go to dashboard
+                    </Button>
+                  ) : (
+                    <Link
+                      href="/login"
+                      className="w-full text-center border border-zinc-700 hover:bg-zinc-800 text-zinc-300 rounded-full py-2 text-sm font-medium transition-colors"
+                    >
+                      Create a free account to save your sessions
+                    </Link>
+                  )}
                 </div>
               </div>
             </div>
@@ -573,13 +610,9 @@ export default function PracticeRoom() {
   return (
     <div className="min-h-screen bg-transparent p-6 md:p-12 flex flex-col items-center pt-24">
 
-      {/* Back to Dashboard */}
-      <button
-        onClick={() => window.location.href = '/dashboard'}
-        className="fixed top-5 left-5 z-50 flex items-center gap-2 text-sm text-zinc-400 hover:text-zinc-100 bg-zinc-900/80 hover:bg-zinc-800 border border-zinc-800 hover:border-zinc-600 rounded-full px-4 py-2 backdrop-blur-sm transition-all"
-      >
-        ← Dashboard
-      </button>
+      <div className="w-full max-w-5xl mx-auto -mt-12 mb-8">
+        <BackLink signedIn={!!user} />
+      </div>
       
       {/* PHASE 1: SPIN FOR TOPIC */}
       {!currentTopic ? (
@@ -757,6 +790,7 @@ export default function PracticeRoom() {
                   <button 
                     className={`w-32 h-32 rounded-full flex items-center justify-center transition-all ${isRecording ? 'bg-red-500 hover:bg-red-600 animate-pulse shadow-[0_0_40px_rgba(239,68,68,0.4)]' : 'bg-[#c084fc] hover:bg-[#a855f7] shadow-[0_0_50px_rgba(192,132,252,0.25)]'}`}
                     onClick={isRecording ? stopRecording : startRecording}
+                    aria-label={isRecording ? "Stop recording" : "Start recording"}
                   >
                     {isRecording ? <Square className="w-10 h-10 text-white fill-current" /> : <Mic className="w-12 h-12 text-zinc-950" />}
                   </button>
@@ -764,6 +798,13 @@ export default function PracticeRoom() {
                   <p className="text-zinc-400 text-lg">
                     {isRecording ? "Recording in progress. Tap to stop." : "You have 60 seconds. Tap to start."}
                   </p>
+
+                  {recordError && (
+                    <div role="alert" className="flex items-start gap-2 bg-red-500/10 border border-red-500/30 text-red-300 text-sm rounded-xl px-4 py-3 max-w-md">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      {recordError}
+                    </div>
+                  )}
 
                   {!isRecording && (
                     <Button variant="outline" onClick={enterPrepMode} className="rounded-full border-zinc-700 bg-transparent hover:bg-zinc-800 text-zinc-300 px-6 mt-4">
@@ -786,15 +827,17 @@ export default function PracticeRoom() {
                     
                     <div className="flex-1 flex items-center gap-4 px-2">
                       <span className="text-sm text-zinc-500 font-mono">
-                        0:{Math.floor(audioProgress).toString().padStart(2, '0')}
+                        {Math.floor(audioProgress / 60)}:{Math.floor(audioProgress % 60).toString().padStart(2, '0')}
                       </span>
                       <div className="flex-1 h-1.5 bg-zinc-800 rounded-full overflow-hidden relative">
                          <div 
                            className="absolute top-0 left-0 h-full bg-zinc-500 transition-all duration-100 ease-linear" 
-                           style={{ width: `${(audioProgress / 60) * 100}%` }}
+                           style={{ width: `${Math.min(100, (audioProgress / Math.max(1, recordedSeconds)) * 100)}%` }}
                          />
                       </div>
-                      <span className="text-sm text-zinc-500 font-mono">0:60</span>
+                      <span className="text-sm text-zinc-500 font-mono">
+                        {Math.floor(recordedSeconds / 60)}:{(recordedSeconds % 60).toString().padStart(2, '0')}
+                      </span>
                     </div>
 
                     {/* Hidden Audio Element */}
@@ -859,5 +902,16 @@ export default function PracticeRoom() {
         </div>
       )}
     </div>
+  );
+}
+
+function BackLink({ signedIn }: { signedIn: boolean }) {
+  return (
+    <Link
+      href={signedIn ? "/dashboard" : "/"}
+      className="inline-flex items-center gap-2 text-sm text-zinc-400 hover:text-zinc-100 transition-colors"
+    >
+      ← {signedIn ? "Dashboard" : "Home"}
+    </Link>
   );
 }

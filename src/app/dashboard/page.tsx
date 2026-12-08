@@ -1,5 +1,6 @@
 "use client";
 
+import { PAYMENTS_ENABLED } from "@/lib/features";
 import { useAuth } from "@/context/AuthContext";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -120,12 +121,17 @@ export default function DashboardPage() {
                   <p className="text-zinc-200 font-semibold capitalize">{activeChallenge} Challenge</p>
                 </div>
               </div>
-            ) : (
+            ) : PAYMENTS_ENABLED ? (
               <div className="mt-auto bg-zinc-800/50 border border-zinc-700/50 rounded-xl px-4 py-3">
                 <p className="text-zinc-500 text-sm">No active challenge.</p>
                 <button onClick={() => router.push("/pricing")} className="text-[#c084fc] text-sm font-semibold mt-1 hover:underline">
                   Start a Sprint →
                 </button>
+              </div>
+            ) : (
+              <div className="mt-auto bg-zinc-800/50 border border-zinc-700/50 rounded-xl px-4 py-3">
+                <p className="text-zinc-300 text-sm font-semibold">Unlimited free practice</p>
+                <p className="text-zinc-500 text-sm">Record as many speeches as you like.</p>
               </div>
             )}
           </div>

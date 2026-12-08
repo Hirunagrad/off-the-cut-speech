@@ -1,5 +1,6 @@
 "use client";
 
+import { PAYMENTS_ENABLED, START_HREF } from "@/lib/features";
 import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
 import { signOut } from "firebase/auth";
@@ -29,7 +30,7 @@ export default function Navbar() {
   };
 
   return (
-    <nav className="fixed top-0 left-0 right-0 z-40 flex items-center justify-between px-8 py-4 backdrop-blur-md bg-zinc-950/80 border-b border-white/5">
+    <nav className="fixed top-0 left-0 right-0 z-40 flex items-center justify-between px-5 sm:px-8 py-4 backdrop-blur-md bg-zinc-950/80 border-b border-white/5">
       {/* Logo → always goes to root */}
       <Link
         href="/"
@@ -66,10 +67,10 @@ export default function Navbar() {
               Sign In
             </Link>
             <Link
-              href="/pricing"
+              href={START_HREF}
               className="text-sm font-semibold bg-white text-zinc-950 rounded-full px-5 py-2 hover:bg-zinc-100 transition-all"
             >
-              Get Started →
+              {PAYMENTS_ENABLED ? "Get Started →" : "Try it free"}
             </Link>
           </>
         )}

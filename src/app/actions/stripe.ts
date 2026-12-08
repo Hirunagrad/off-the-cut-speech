@@ -1,15 +1,16 @@
 'use server';
 
-import Stripe from 'stripe';
 import { headers } from 'next/headers';
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY as string, {
-  apiVersion: '2024-04-10' as any,
-});
+import { getStripe } from '@/lib/stripe';
+import { PAYMENTS_ENABLED } from '@/lib/features';
 
 type ChallengeType = '7-day' | '14-day';
 
 export async function createCheckoutSession(userId: string, challengeType: ChallengeType) {
+  if (!PAYMENTS_ENABLED) {
+    throw new Error('Paid challenges are not available yet.');
+  }
+  const stripe = getStripe();
   try {
     console.log('Creating setup session for UID:', userId, 'challenge:', challengeType);
 

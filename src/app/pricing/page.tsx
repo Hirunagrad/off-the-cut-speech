@@ -4,6 +4,8 @@ import { useAuth } from "@/context/AuthContext";
 import { useRouter } from "next/navigation";
 import { createCheckoutSession } from "../actions/stripe";
 import { useState } from "react";
+import Link from "next/link";
+import { PAYMENTS_ENABLED } from "@/lib/features";
 
 type ChallengeType = '7-day' | '14-day';
 
@@ -46,6 +48,26 @@ export default function PricingPage() {
       setLoadingType(null);
     }
   };
+
+  if (!PAYMENTS_ENABLED) {
+    return (
+      <div className="min-h-screen bg-transparent flex flex-col items-center justify-center px-6 py-24 text-center">
+        <h1 className="text-4xl md:text-5xl font-bold text-zinc-50 tracking-tight mb-4">
+          Practice is free right now
+        </h1>
+        <p className="text-zinc-400 max-w-md mb-10">
+          Paid challenges are switched off for the moment. You can record as many speeches as you
+          like and get full coaching on each one.
+        </p>
+        <Link
+          href="/practice"
+          className="inline-flex items-center gap-2 bg-white text-zinc-950 font-bold rounded-full px-8 py-4 hover:bg-zinc-100 transition-all"
+        >
+          Start practising
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-transparent flex flex-col items-center justify-center px-6 py-24">

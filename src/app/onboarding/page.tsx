@@ -1,5 +1,6 @@
 "use client";
 
+import { PAYMENTS_ENABLED, START_HREF } from "@/lib/features";
 import { useAuth } from "@/context/AuthContext";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -130,13 +131,15 @@ function Step3() {
           },
           {
             step: "Step 3",
-            title: "Get $1 back every day",
-            desc: "Every day you record, $1 comes back from your challenge fee. Show up, earn it back.",
+            title: PAYMENTS_ENABLED ? "Get $1 back every day" : "Build a streak",
+            desc: PAYMENTS_ENABLED
+              ? "Every day you record, $1 comes back from your challenge fee. Show up, earn it back."
+              : "Every session is saved to your dashboard, so you can watch your scores climb day by day.",
             visual: (
               <div className="h-16 flex items-center justify-center">
                 <div className="bg-zinc-800 rounded-xl px-4 py-2 text-center">
-                  <span className="text-yellow-400 font-bold text-xl">+$1</span>
-                  <span className="text-zinc-500 text-xs"> / DAY</span>
+                  <span className="text-yellow-400 font-bold text-xl">{PAYMENTS_ENABLED ? "+$1" : "🔥 7"}</span>
+                  <span className="text-zinc-500 text-xs">{PAYMENTS_ENABLED ? " / DAY" : " DAYS"}</span>
                 </div>
               </div>
             ),
@@ -285,7 +288,7 @@ export default function OnboardingPage() {
       setStep(s => s + 1);
       return;
     }
-    // Final step — save to Firestore and go to pricing
+    // Final step — save to Firestore, then pricing (or straight to practice when payments are off)
     if (!user) return;
     setSaving(true);
     try {
@@ -293,7 +296,7 @@ export default function OnboardingPage() {
         onboardingComplete: true,
         onboardingData: { painPoints, pace, deadline },
       });
-      router.push("/pricing");
+      router.push(START_HREF);
     } catch (e) {
       console.error(e);
     } finally {
@@ -360,7 +363,7 @@ export default function OnboardingPage() {
               : "bg-zinc-800 text-zinc-500 cursor-not-allowed"
             }`}
         >
-          {saving ? "Saving..." : step === TOTAL_STEPS ? "Pick my challenge →" : "Continue →"}
+          {saving ? "Saving..." : step === TOTAL_STEPS ? (PAYMENTS_ENABLED ? "Pick my challenge →" : "Start practising →") : "Continue →"}
         </button>
       </div>
 
